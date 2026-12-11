@@ -55,6 +55,7 @@ namespace AnimeMaze.EditorTools
 
             var gmGO = new GameObject("Game Manager");
             var gm = gmGO.AddComponent<GameManager>();
+            gmGO.AddComponent<TouchControls>();
             gm.maze = maze;
             gm.player = player;
             gm.heart = heart;

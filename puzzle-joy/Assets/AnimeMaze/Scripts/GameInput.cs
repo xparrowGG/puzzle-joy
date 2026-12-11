@@ -25,6 +25,7 @@ namespace AnimeMaze
 #else
             v = new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical"));
 #endif
+            v += TouchControls.Move;
             return Vector2.ClampMagnitude(v, 1f);
         }
 
@@ -32,7 +33,8 @@ namespace AnimeMaze
         {
 #if ENABLE_INPUT_SYSTEM
             var k = Keyboard.current; var g = Gamepad.current;
-            return (k != null && (k.leftShiftKey.isPressed || k.rightShiftKey.isPressed)) ||
+            return TouchControls.Move.magnitude > 0.92f ||
+                   (k != null && (k.leftShiftKey.isPressed || k.rightShiftKey.isPressed)) ||
                    (g != null && (g.leftStickButton.isPressed || g.rightTrigger.ReadValue() > 0.5f));
 #else
             return Input.GetKey(KeyCode.LeftShift);
@@ -43,7 +45,7 @@ namespace AnimeMaze
         {
 #if ENABLE_INPUT_SYSTEM
             var k = Keyboard.current; var g = Gamepad.current;
-            return (k != null && k.spaceKey.wasPressedThisFrame) || (g != null && g.buttonSouth.wasPressedThisFrame);
+            return TouchControls.JumpPressed || (k != null && k.spaceKey.wasPressedThisFrame) || (g != null && g.buttonSouth.wasPressedThisFrame);
 #else
             return Input.GetKeyDown(KeyCode.Space);
 #endif
@@ -63,6 +65,7 @@ namespace AnimeMaze
                 if (k.eKey.isPressed) l.x += 110f * dt;
             }
             if (g != null) l += g.rightStick.ReadValue() * 130f * dt;
+            l += TouchControls.Look;
 #else
             if (Input.GetMouseButton(1)) l += new Vector2(Input.GetAxis("Mouse X"), Input.GetAxis("Mouse Y")) * 3f;
             if (Input.GetKey(KeyCode.Q)) l.x -= 110f * dt;
@@ -85,7 +88,7 @@ namespace AnimeMaze
         {
 #if ENABLE_INPUT_SYSTEM
             var k = Keyboard.current; var g = Gamepad.current;
-            return (k != null && (k.mKey.wasPressedThisFrame || k.tabKey.wasPressedThisFrame)) || (g != null && g.buttonNorth.wasPressedThisFrame);
+            return TouchControls.MapPressed || (k != null && (k.mKey.wasPressedThisFrame || k.tabKey.wasPressedThisFrame)) || (g != null && g.buttonNorth.wasPressedThisFrame);
 #else
             return Input.GetKeyDown(KeyCode.M) || Input.GetKeyDown(KeyCode.Tab);
 #endif
@@ -104,12 +107,21 @@ namespace AnimeMaze
         public static bool Confirm()
         {
 #if ENABLE_INPUT_SYSTEM
-            var k = Keyboard.current; var m = Mouse.current; var g = Gamepad.current;
-            return (k != null && (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame || k.spaceKey.wasPressedThisFrame)) ||
-                   (m != null && m.leftButton.wasPressedThisFrame) ||
+            var k = Keyboard.current; var g = Gamepad.current;
+            return (k != null && (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame)) ||
                    (g != null && (g.startButton.wasPressedThisFrame || g.buttonSouth.wasPressedThisFrame));
 #else
-            return Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.Space) || Input.GetMouseButtonDown(0);
+            return Input.GetKeyDown(KeyCode.Return);
+#endif
+        }
+
+        public static bool Pause()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var k = Keyboard.current; var g = Gamepad.current;
+            return (k != null && (k.escapeKey.wasPressedThisFrame || k.pKey.wasPressedThisFrame)) || (g != null && g.startButton.wasPressedThisFrame);
+#else
+            return Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.P);
 #endif
         }
     }

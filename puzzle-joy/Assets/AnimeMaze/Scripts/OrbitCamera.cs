@@ -31,8 +31,9 @@ namespace AnimeMaze
             if (!target) return;
             float dt = Time.deltaTime;
 
-            if (GameInput.MapToggle()) mapView = !mapView;
-            if (!mapView)
+            if (menuBlend < 0f) menuBlend = menuOrbit ? 1f : 0f;
+            if (!menuOrbit && Time.timeScale > 0f && GameInput.MapToggle()) mapView = !mapView;
+            if (!mapView && !menuOrbit && Time.timeScale > 0f)
             {
                 Vector2 look = GameInput.Look();
                 yaw += look.x;
@@ -54,9 +55,30 @@ namespace AnimeMaze
             Vector3 mapPos = new Vector3(0, mapHeight, -mapHeight * 0.12f);
             Quaternion mapRot = Quaternion.LookRotation(-mapPos.normalized, Vector3.forward);
 
-            transform.position = Vector3.Lerp(followPos, mapPos, b);
-            transform.rotation = Quaternion.Slerp(rot, mapRot, b);
+            Vector3 pos = Vector3.Lerp(followPos, mapPos, b);
+            Quaternion finalRot = Quaternion.Slerp(rot, mapRot, b);
+
+            // main-menu fly-around: slow orbit over the maze, eases into the follow camera on Play
+            menuBlend = Mathf.MoveTowards(menuBlend, menuOrbit ? 1f : 0f, Time.unscaledDeltaTime * 0.6f);
+            if (menuBlend > 0f)
+            {
+                menuAngle += Time.unscaledDeltaTime * 4f;
+                float a = menuAngle * Mathf.Deg2Rad;
+                Vector3 mPos = new Vector3(Mathf.Cos(a) * menuRadius, menuHeight, Mathf.Sin(a) * menuRadius);
+                Quaternion mRot = Quaternion.LookRotation(new Vector3(0, 2f, 0) - mPos);
+                float mb = Mathf.SmoothStep(0f, 1f, menuBlend);
+                pos = Vector3.Lerp(pos, mPos, mb);
+                finalRot = Quaternion.Slerp(finalRot, mRot, mb);
+            }
+            transform.position = pos;
+            transform.rotation = finalRot;
         }
+
+        [Header("Main menu orbit")]
+        public bool menuOrbit;
+        public float menuRadius = 62f;
+        public float menuHeight = 34f;
+        float menuBlend = -1f, menuAngle = 250f;
 
         public void SnapBehindTarget()
         {
