@@ -147,6 +147,147 @@ namespace AnimeMaze
             exitCell = CellAt(rings, exitAngle);
         }
 
+        // ---------------------------------------------------------------- path finding (tips + stats)
+
+        /// <summary>Carve the layout for the current seed without building any geometry.</summary>
+        public void GenerateLayout()
+        {
+            BuildCounts();
+            Carve(new System.Random(seed));
+        }
+
+        public bool HasLayout => openIn != null;
+        public Vector2Int HubCell => new Vector2Int(0, 0);
+        public Vector2Int EntryCell => new Vector2Int(rings, entryCell);
+        public Vector2Int ExitCell => new Vector2Int(rings, exitCell);
+
+        /// <summary>Maze cell containing a world position (ring 0 = central hub; clamped to the outer ring).</summary>
+        public Vector2Int CellOf(Vector3 world)
+        {
+            Vector3 p = world - transform.position;
+            float d = new Vector2(p.x, p.z).magnitude;
+            if (d < hubRadius) return HubCell;
+            int r = Mathf.Clamp(Mathf.FloorToInt((d - hubRadius) / cellWidth) + 1, 1, rings);
+            return new Vector2Int(r, CellAt(r, Mathf.Atan2(p.z, p.x) * Mathf.Rad2Deg));
+        }
+
+        float CellAngle(Vector2Int c) => (c.y + 0.5f) * Mathf.PI * 2f / counts[c.x];
+
+        public Vector3 CellCenter(Vector2Int c)
+        {
+            if (c.x == 0) return transform.position;
+            float a = CellAngle(c);
+            return transform.position + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * (hubRadius + (c.x - 0.5f) * cellWidth);
+        }
+
+        public void Neighbors(Vector2Int c, List<Vector2Int> list)
+        {
+            list.Clear();
+            if (c.x == 0)
+            {
+                for (int i = 0; i < counts[1]; i++) if (openIn[1][i]) list.Add(new Vector2Int(1, i));
+                return;
+            }
+            int r = c.x, idx = c.y, n = counts[r];
+            if (openCW[r][idx]) list.Add(new Vector2Int(r, (idx + 1) % n));
+            int prev = (idx - 1 + n) % n;
+            if (openCW[r][prev]) list.Add(new Vector2Int(r, prev));
+            if (openIn[r][idx]) list.Add(r == 1 ? HubCell : new Vector2Int(r - 1, idx / Ratio(r)));
+            if (r < rings)
+            {
+                int k = Ratio(r + 1);
+                for (int j = 0; j < k; j++) if (openIn[r + 1][idx * k + j]) list.Add(new Vector2Int(r + 1, idx * k + j));
+            }
+        }
+
+        /// <summary>Shortest cell route between two cells (inclusive), or null.</summary>
+        public List<Vector2Int> FindPath(Vector2Int from, Vector2Int to)
+        {
+            if (!HasLayout) return null;
+            var prev = new Dictionary<Vector2Int, Vector2Int>();
+            var q = new Queue<Vector2Int>();
+            var nb = new List<Vector2Int>(6);
+            prev[from] = from; q.Enqueue(from);
+            while (q.Count > 0)
+            {
+                var c = q.Dequeue();
+                if (c == to) break;
+                Neighbors(c, nb);
+                foreach (var x in nb) if (!prev.ContainsKey(x)) { prev[x] = c; q.Enqueue(x); }
+            }
+            if (!prev.ContainsKey(to)) return null;
+            var path = new List<Vector2Int> { to };
+            while (path[path.Count - 1] != from) path.Add(prev[path[path.Count - 1]]);
+            path.Reverse();
+            return path;
+        }
+
+        /// <summary>World-space walking line through a cell route (bends through the doorways, follows ring arcs).</summary>
+        public List<Vector3> PathPoints(List<Vector2Int> cells)
+        {
+            var pts = new List<Vector3>();
+            if (cells == null || cells.Count == 0) return pts;
+            pts.Add(CellCenter(cells[0]));
+            for (int s = 1; s < cells.Count; s++)
+            {
+                Vector2Int a = cells[s - 1], b = cells[s];
+                if (a.x == b.x && a.x > 0)
+                {
+                    float r = hubRadius + (a.x - 0.5f) * cellWidth;
+                    float a0 = CellAngle(a), da = Mathf.DeltaAngle(a0 * Mathf.Rad2Deg, CellAngle(b) * Mathf.Rad2Deg) * Mathf.Deg2Rad;
+                    for (int k = 1; k < 4; k++)
+                    {
+                        float t = a0 + da * k / 4f;
+                        pts.Add(transform.position + new Vector3(Mathf.Cos(t), 0, Mathf.Sin(t)) * r);
+                    }
+                }
+                else
+                {
+                    Vector2Int outer = a.x > b.x ? a : b;
+                    float t = CellAngle(outer);
+                    pts.Add(transform.position + new Vector3(Mathf.Cos(t), 0, Mathf.Sin(t)) * RadiusAt(outer.x - 1));
+                }
+                pts.Add(CellCenter(b));
+            }
+            return pts;
+        }
+
+        public static float PolylineLength(List<Vector3> pts)
+        {
+            float len = 0f;
+            for (int i = 1; i < pts.Count; i++) len += Vector3.Distance(pts[i - 1], pts[i]);
+            return len;
+        }
+
+        /// <summary>Stats helper: metres walked by a blind explorer (random depth-first search with backtracking).</summary>
+        public float ExplorerDistance(Vector2Int from, Vector2Int to, System.Random rng)
+        {
+            var seen = new HashSet<Vector2Int> { from };
+            var stack = new Stack<Vector2Int>();
+            stack.Push(from);
+            var nb = new List<Vector2Int>(6);
+            var pair = new List<Vector2Int>(2) { from, from };
+            float dist = 0f;
+            while (stack.Count > 0)
+            {
+                var c = stack.Peek();
+                if (c == to) break;
+                Neighbors(c, nb);
+                nb.RemoveAll(seen.Contains);
+                if (nb.Count == 0)
+                {
+                    stack.Pop();
+                    if (stack.Count > 0) { pair[0] = c; pair[1] = stack.Peek(); dist += PolylineLength(PathPoints(pair)); }
+                    continue;
+                }
+                var nx = nb[rng.Next(nb.Count)];
+                seen.Add(nx);
+                pair[0] = c; pair[1] = nx; dist += PolylineLength(PathPoints(pair));
+                stack.Push(nx);
+            }
+            return dist;
+        }
+
         static void TryAdd(List<Vector2Int> list, bool[][] visited, int r, int i)
         {
             if (!visited[r][i]) list.Add(new Vector2Int(r, i));

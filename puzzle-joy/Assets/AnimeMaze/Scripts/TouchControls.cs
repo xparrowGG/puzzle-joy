@@ -69,7 +69,7 @@ namespace AnimeMaze
                     if (!Playing) continue;
                     if (Vector2.Distance(pos, JumpCenter) < JumpRadius * 1.15f) { JumpPressed = true; jumpFlash = 0.15f; continue; }
                     if (Vector2.Distance(pos, MapCenter) < MapRadius * 1.15f) { MapPressed = true; mapFlash = 0.15f; continue; }
-                    if (pos.y > Screen.height - 190f * S) continue; // HUD strip (objective / pause / restart)
+                    if (pos.y > Screen.height - 240f * S) continue; // HUD strip (objective / pause / restart)
                     if (pos.x < Screen.width * 0.45f && joyId < 0) { joyId = id; joyOrigin = pos; joyPos = pos; }
                     else if (lookId < 0) { lookId = id; lastLook = pos; }
                 }

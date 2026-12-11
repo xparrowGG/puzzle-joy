@@ -104,6 +104,16 @@ namespace AnimeMaze
 #endif
         }
 
+        public static bool Tip()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var k = Keyboard.current; var g = Gamepad.current;
+            return (k != null && (k.hKey.wasPressedThisFrame || k.tKey.wasPressedThisFrame)) || (g != null && g.buttonWest.wasPressedThisFrame);
+#else
+            return Input.GetKeyDown(KeyCode.H) || Input.GetKeyDown(KeyCode.T);
+#endif
+        }
+
         public static bool Confirm()
         {
 #if ENABLE_INPUT_SYSTEM
