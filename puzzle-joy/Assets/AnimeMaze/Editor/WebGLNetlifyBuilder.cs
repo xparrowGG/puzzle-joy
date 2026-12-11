@@ -67,7 +67,13 @@ namespace AnimeMaze.EditorTools
             "<meta name=\"viewport\" content=\"width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes\">\n" +
             "<style id=\"xparrow-fullwindow\">html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#2a1838;touch-action:none}" +
             "#unity-container{position:fixed!important;left:0!important;top:0!important;width:100%!important;height:100%!important;transform:none!important}" +
-            "#unity-canvas{width:100%!important;height:100%!important;display:block}#unity-footer{display:none!important}</style>\n";
+            "#unity-canvas{width:100%!important;height:100%!important;display:block;outline:none}#unity-footer{display:none!important}</style>\n" +
+            // give the game keyboard focus straight away (and after any click), so WASD works without clicking first
+            // if a browser/iframe refuses mouse capture, fail quietly instead of Unity's "An error occurred" popup
+            "<script>(function(){var o=Element.prototype.requestPointerLock;if(o){Element.prototype.requestPointerLock=function(a){try{var r=o.call(this,a);if(r&&r.catch)r.catch(function(){});return r;}catch(e){}};}})();</script>\n" +
+            "<script>(function(){function f(){try{window.focus();var c=document.getElementById('unity-canvas');if(c){if(!c.hasAttribute('tabindex'))c.setAttribute('tabindex','-1');c.focus();}}catch(e){}}" +
+            "window.addEventListener('load',function(){f();setTimeout(f,500);setTimeout(f,3000);});" +
+            "document.addEventListener('pointerdown',f,true);window.addEventListener('focus',f);})();</script>\n";
 
         /// <summary>Make the game canvas fill the whole browser window (desktop and phones) instead of a fixed 1280x720 box.</summary>
         public static void MakeFullWindow(string indexPath)

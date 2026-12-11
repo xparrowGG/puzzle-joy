@@ -42,8 +42,9 @@ namespace AnimeMaze
             }
 
             float k = 1f - Mathf.Exp(-10f * dt);
-            smoothYaw = Mathf.LerpAngle(smoothYaw, yaw, k);
-            smoothPitch = Mathf.Lerp(smoothPitch, pitch, k);
+            float kAng = 1f - Mathf.Exp(-(GameManager.MouseCaptured ? 28f : 10f) * dt); // mouse look: responsive
+            smoothYaw = Mathf.LerpAngle(smoothYaw, yaw, kAng);
+            smoothPitch = Mathf.Lerp(smoothPitch, pitch, kAng);
             smoothDist = Mathf.Lerp(smoothDist, distance, k);
 
             Quaternion rot = Quaternion.Euler(smoothPitch, smoothYaw, 0);

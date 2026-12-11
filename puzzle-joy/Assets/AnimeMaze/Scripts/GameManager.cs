@@ -91,9 +91,44 @@ namespace AnimeMaze
 
         void SetPaused(bool p)
         {
+            if (p && !Paused) pausedAt = Time.unscaledTime;
             Paused = p;
             Time.timeScale = p ? 0f : 1f;
         }
+
+        // ---------------------------------------------------------------- mouse capture
+        float pausedAt = -10f;
+        bool hadLock;
+
+        /// <summary>
+        /// Normal game controls: during play the mouse is captured (hidden + locked) so moving it turns the camera.
+        /// Menus, pause, the win screen and phones get a free cursor. Esc (or the browser dropping the lock) pauses.
+        /// </summary>
+        void UpdateCursor()
+        {
+            bool wantLock = (CurrentState == State.Playing || CurrentState == State.HasHeart) && !Paused && !TouchControls.Active;
+            if (wantLock)
+            {
+                if (Cursor.lockState != CursorLockMode.Locked) Cursor.lockState = CursorLockMode.Locked; // WebGL engages it on the next click
+                Cursor.visible = false;
+                if (MouseCaptured) hadLock = true;
+                else if (hadLock) { hadLock = false; SetPaused(true); return; } // capture was taken away (Esc in the browser)
+            }
+            else
+            {
+                hadLock = false;
+                if (Cursor.lockState != CursorLockMode.None) Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+            }
+        }
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+        [System.Runtime.InteropServices.DllImport("__Internal")] static extern int AnimeMaze_IsPointerLocked();
+        /// <summary>True only when the browser has really captured the mouse.</summary>
+        public static bool MouseCaptured => Cursor.lockState == CursorLockMode.Locked && AnimeMaze_IsPointerLocked() == 1;
+#else
+        public static bool MouseCaptured => Cursor.lockState == CursorLockMode.Locked;
+#endif
 
         void Restart()
         {
@@ -122,11 +157,14 @@ namespace AnimeMaze
 
             if (CurrentState == State.Title)
             {
+                UpdateCursor();
                 if (GameInput.Confirm()) BeginPlay();
                 return;
             }
 
-            if (CurrentState != State.Won && GameInput.Pause()) SetPaused(!Paused);
+            // (ignore an Esc that arrives right after the lost mouse lock already paused us)
+            if (CurrentState != State.Won && GameInput.Pause() && !(Paused && Time.unscaledTime - pausedAt < 0.35f)) SetPaused(!Paused);
+            UpdateCursor();
             if (GameInput.Restart()) { Restart(); return; }
             if (Paused) return;
 
@@ -412,7 +450,7 @@ namespace AnimeMaze
                 "3.  Escape through the white <color=#fff1a8>EXIT</color> gate to win.", textStyle, Color.white, 2 * s);
             Label(new Rect(p.x + 40 * s, p.y + 290 * s, p.width - 80 * s, 240 * s),
                 "<b>WASD / Arrows</b> move    <b>Shift</b> run    <b>Space</b> jump\n" +
-                "<b>Q / E</b> or <b>Right-drag</b> rotate camera    <b>Scroll</b> zoom\n" +
+                "<b>Mouse</b> look around (no clicking needed)    <b>Q / E</b> rotate    <b>Scroll</b> zoom\n" +
                 "<b>M</b> map view    <b>Esc</b> pause    <b>R</b> restart with a new maze\n" +
                 "<b>H</b> or <b>TIP</b> button: glowing orbs show the next part of the path (every 30 s, every 60 s after 10 min)\n" +
                 "<b>Phone:</b> left joystick moves (push far to run), drag right side to look, JUMP / MAP buttons",
@@ -448,12 +486,21 @@ namespace AnimeMaze
                 if (ready)
                 {
                     float glow = 0.35f + 0.35f * Mathf.Sin(Time.unscaledTime * 4f);
-                    Panel(new Rect(W - 300 * s, 224 * s, 276 * s, 4 * s), new Color(Pink.r, Pink.g, Pink.b, glow));
+                    Color c0 = GUI.color;
+                    GUI.color = new Color(Pink.r, Pink.g, Pink.b, glow);
+                    GUI.DrawTexture(new Rect(W - 290 * s, 229 * s, 256 * s, 3 * s), Texture2D.whiteTexture);
+                    GUI.color = c0;
                 }
             }
 
+            if (!TouchControls.Active && !Paused && CurrentState != State.Won && !MouseCaptured)
+            {
+                Rect hr = new Rect(W * 0.5f - 330 * s, H - 128 * s, 660 * s, 50 * s);
+                Panel(hr, new Color(0.16f, 0.1f, 0.28f, 0.7f));
+                Label(hr, "Click the game to look around with the mouse", smallStyleCentered(), new Color(1f, 0.92f, 0.6f, 0.8f + 0.2f * Mathf.Sin(Time.unscaledTime * 4f)), 2 * s);
+            }
             if (!TouchControls.Active)
-                Label(new Rect(28 * s, H - 54 * s, 1100 * s, 40 * s), "M  map view     Q/E  rotate     H  tip     Esc  pause     R  restart", smallStyle, new Color(1, 1, 1, 0.8f), 2 * s);
+                Label(new Rect(28 * s, H - 54 * s, 1100 * s, 40 * s), "WASD  move     Mouse  look     M  map     H  tip     Esc  pause / free mouse     R  restart", smallStyle, new Color(1, 1, 1, 0.8f), 2 * s);
             Label(new Rect(W - 330 * s, H - 54 * s, 300 * s, 40 * s), "XPARROW", new GUIStyle(smallStyle) { alignment = TextAnchor.MiddleRight, fontStyle = FontStyle.Bold }, new Color(Gold.r, Gold.g, Gold.b, 0.85f), 2 * s);
         }
 

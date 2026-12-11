@@ -8,6 +8,9 @@ namespace AnimeMaze
     /// <summary>Keyboard / mouse / gamepad input in one place (new Input System, legacy fallback).</summary>
     public static class GameInput
     {
+        /// <summary>Degrees of camera turn per pixel of mouse movement (mouse captured).</summary>
+        public static float MouseSensitivity = 0.13f;
+
         public static Vector2 Move()
         {
             Vector2 v = Vector2.zero;
@@ -58,7 +61,12 @@ namespace AnimeMaze
             float dt = Time.unscaledDeltaTime;
 #if ENABLE_INPUT_SYSTEM
             var m = Mouse.current; var k = Keyboard.current; var g = Gamepad.current;
-            if (m != null && m.rightButton.isPressed) l += m.delta.ReadValue() * 0.18f;
+            if (m != null)
+            {
+                // normal third-person controls: while the mouse is captured, just moving it turns the camera
+                if (GameManager.MouseCaptured) l += m.delta.ReadValue() * MouseSensitivity;
+                else if (m.rightButton.isPressed) l += m.delta.ReadValue() * 0.18f;
+            }
             if (k != null)
             {
                 if (k.qKey.isPressed) l.x -= 110f * dt;
