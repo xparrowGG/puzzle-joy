@@ -18,7 +18,7 @@ namespace AnimeMaze
         CharacterController cc;
         ChibiCharacter chibi;
         Vector3 planarVel;
-        float vy, stepTimer;
+        float vy;
         Vector3 spawnPos;
         Quaternion spawnRot;
 
@@ -58,15 +58,6 @@ namespace AnimeMaze
             vy += gravity * dt;
 
             cc.Move((planarVel + Vector3.up * vy) * dt);
-
-            // footsteps: faster when running
-            float spd = planarVel.magnitude;
-            if (grounded && spd > 0.8f)
-            {
-                stepTimer -= dt * spd;
-                if (stepTimer <= 0f) { stepTimer = 2.3f; GameAudio.Step(); }
-            }
-            else stepTimer = 0.4f;
 
             Vector3 p = transform.position;
             Vector3 flat = new Vector3(p.x, 0, p.z);

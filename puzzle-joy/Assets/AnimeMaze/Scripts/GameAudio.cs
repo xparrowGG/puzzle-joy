@@ -4,7 +4,7 @@ namespace AnimeMaze
 {
     /// <summary>
     /// All game audio, synthesized in code (no audio files): a soothing music-box + soft pad loop and
-    /// gentle sound effects (footsteps, jump, gate seal, Heart, map peek, win, button clicks).
+    /// gentle sound effects (jump, gate seal, Heart, map peek, win, button clicks).
     /// </summary>
     public class GameAudio : MonoBehaviour
     {
@@ -15,7 +15,7 @@ namespace AnimeMaze
         public float sfxVolume = 0.6f;
 
         AudioSource music, sfx;
-        AudioClip step, jump, seal, heartClip, mapOpen, mapReady, win, click, blocked;
+        AudioClip jump, seal, heartClip, mapOpen, mapReady, win, click, blocked;
         float duck = 1f, duckTarget = 1f;
 
         public static void Ensure()
@@ -35,7 +35,7 @@ namespace AnimeMaze
             sfx.playOnAwake = false; sfx.spatialBlend = 0f;
 
             music.clip = MakeMusic();
-            step = MakeStep(); jump = MakeJump(); seal = MakeSeal(); heartClip = MakeHeart();
+            jump = MakeJump(); seal = MakeSeal(); heartClip = MakeHeart();
             mapOpen = MakeMapOpen(); mapReady = MakeDing(); win = MakeWin(); click = MakeClick(); blocked = MakeBlocked();
             music.Play();
         }
@@ -55,7 +55,6 @@ namespace AnimeMaze
             I.sfx.pitch = pitch;
             I.sfx.PlayOneShot(c, vol * I.sfxVolume);
         }
-        public static void Step() => Play(I ? I.step : null, 0.35f, Random.Range(0.88f, 1.12f));
         public static void Jump() => Play(I ? I.jump : null, 0.45f);
         public static void Seal() => Play(I ? I.seal : null, 0.9f);
         public static void Heart() => Play(I ? I.heartClip : null, 0.8f);
@@ -180,19 +179,6 @@ namespace AnimeMaze
         }
 
         // ------------------------------------------------------------ sfx
-        static AudioClip MakeStep()
-        {
-            var d = new float[(int)(0.09f * Rate)];
-            var r = new System.Random(3); float lp = 0f;
-            for (int i = 0; i < d.Length; i++)
-            {
-                float t = (float)i / Rate;
-                float n = (float)(r.NextDouble() * 2 - 1);
-                lp += (n - lp) * 0.18f; // soft grass thud
-                d[i] = (lp * 1.6f + 0.35f * Mathf.Sin(2f * Mathf.PI * 120f * t)) * Mathf.Exp(-t * 45f);
-            }
-            return Clip("Step", d);
-        }
 
         static AudioClip MakeJump()
         {
