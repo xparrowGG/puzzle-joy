@@ -10,13 +10,15 @@ namespace AnimeMaze
     public class OrbitCamera : MonoBehaviour
     {
         public Transform target;
-        public float distance = 4.6f;
+        public float distance = 5.3f;
         public float yaw;
-        public float pitch = 12f;
-        public float minPitch = 2f;
-        public float maxPitch = 20f;
-        public float lookHeight = 1.5f;
+        public float pitch = 19f;
+        public float minPitch = 8f;
+        public float maxPitch = 26f;
+        public float lookHeight = 1.2f;
         public float collisionRadius = 0.3f;
+        [Tooltip("Camera never goes higher than this above the player's feet (hedges are 4 m), so nobody sees over the maze")]
+        public float maxCameraHeight = 3.6f;
         public float mapHeight = 92f;
         [Tooltip("Set by the GameManager only")]
         public bool mapView;
@@ -57,6 +59,17 @@ namespace AnimeMaze
                 want = Mathf.Max(0.8f, hit.distance - 0.05f);
             smoothDist = want < smoothDist ? want : Mathf.Lerp(smoothDist, want, 1f - Mathf.Exp(-6f * dt));
             Vector3 followPos = focus - rot * Vector3.forward * smoothDist;
+            Quaternion followRot = rot;
+            // squeezed against a hedge: rise up and look over her head down the corridor (still under the hedge tops)
+            float squeeze = Mathf.Clamp01(1f - smoothDist / distance);
+            if (squeeze > 0.01f)
+            {
+                float maxY = target.position.y + maxCameraHeight;
+                followPos.y = Mathf.Min(followPos.y + squeeze * 1.6f, maxY);
+                Vector3 ahead = Vector3.ProjectOnPlane(rot * Vector3.forward, Vector3.up).normalized;
+                Quaternion over = Quaternion.LookRotation(focus + Vector3.up * 0.3f + ahead * 1.2f - followPos);
+                followRot = Quaternion.Slerp(rot, over, squeeze);
+            }
 
             mapBlend = Mathf.MoveTowards(mapBlend, mapView ? 1f : 0f, dt * 1.6f);
             float b = Mathf.SmoothStep(0f, 1f, mapBlend);
@@ -64,7 +77,7 @@ namespace AnimeMaze
             Quaternion mapRot = Quaternion.LookRotation(-mapPos.normalized, Vector3.forward);
 
             Vector3 pos = Vector3.Lerp(followPos, mapPos, b);
-            Quaternion finalRot = Quaternion.Slerp(rot, mapRot, b);
+            Quaternion finalRot = Quaternion.Slerp(followRot, mapRot, b);
 
             // main-menu fly-around: slow orbit over the maze, eases into the follow camera on Play
             menuBlend = Mathf.MoveTowards(menuBlend, menuOrbit ? 1f : 0f, Time.unscaledDeltaTime * 0.6f);
@@ -98,7 +111,7 @@ namespace AnimeMaze
         {
             if (!target) return;
             yaw = smoothYaw = target.eulerAngles.y;
-            pitch = smoothPitch = 12f;
+            pitch = smoothPitch = 19f;
             smoothDist = distance;
             Quaternion rot = Quaternion.Euler(pitch, yaw, 0);
             transform.position = target.position + Vector3.up * lookHeight - rot * Vector3.forward * distance;

@@ -515,6 +515,11 @@ namespace AnimeMaze.EditorTools
             maze.pillarMaterial = M["Pillar"];
             maze.floorMaterial = M["PathFloor"];
             maze.orbMaterial = M["Orb"];
+            maze.flowerMaterials = new[] { M["FlowerPink"], M["FlowerWhite"], M["FlowerYellow"] };
+            maze.bushMaterial = M["Bush"];
+            maze.lanternStoneMaterial = M["LanternStone"];
+            maze.lanternLightMaterial = M["LanternLight"];
+            maze.sparkleMaterial = M["Sparkle"];
             maze.Generate();
             return maze;
         }

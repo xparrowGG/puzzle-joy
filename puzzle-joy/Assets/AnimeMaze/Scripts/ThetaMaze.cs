@@ -14,7 +14,7 @@ namespace AnimeMaze
         public int rings = 8;
         public float cellWidth = 4f;
         public float hubRadius = 6f;
-        public float wallHeight = 2.6f;
+        public float wallHeight = 4f;
         public float wallThickness = 0.7f;
         [Tooltip("Degrees. 270 = south (-Z), 90 = north (+Z)")]
         public float entryAngle = 270f;
@@ -30,6 +30,13 @@ namespace AnimeMaze
         public Material pillarMaterial;
         public Material floorMaterial;
         public Material orbMaterial;
+
+        [Header("Details inside the maze")]
+        public Material[] flowerMaterials;
+        public Material bushMaterial;
+        public Material lanternStoneMaterial;
+        public Material lanternLightMaterial;
+        public Material sparkleMaterial;
 
         public float OuterRadius => hubRadius + rings * cellWidth;
         public float EntryGateAngle => GateAngle(entryAngle);
@@ -366,6 +373,140 @@ namespace AnimeMaze
             MakePart(root, "Stone Pillars", pillars.ToMesh("MazePillars"), pillarMaterial, true, true);
             MakePart(root, "Path Floor", floor.ToMesh("MazeFloor"), floorMaterial, true, false);
             if (orbs.VertexCount > 0) MakePart(root, "Glow Orbs", orbs.ToMesh("MazeOrbs"), orbMaterial, false, false);
+            BuildDetails(root);
+        }
+
+        /// <summary>
+        /// Small touches inside the corridors: flower clumps and little bushes along the hedge bases, fallen petals
+        /// on the path, glowing stone lanterns in some dead ends, and fireflies drifting over the maze.
+        /// </summary>
+        void BuildDetails(Transform root)
+        {
+            var rng = new System.Random(seed * 31 + 7);
+            float Rf(float a, float b) => a + (float)rng.NextDouble() * (b - a);
+
+            int nf = flowerMaterials != null ? flowerMaterials.Length : 0;
+            var flowers = new MeshBuilder[Mathf.Max(1, nf)];
+            for (int k = 0; k < flowers.Length; k++) flowers[k] = new MeshBuilder();
+            var bushes = new MeshBuilder();
+            var petals = new MeshBuilder();
+            var lStone = new MeshBuilder();
+            var lLight = new MeshBuilder();
+            var nb = new List<Vector2Int>();
+            float half = wallThickness * 0.5f;
+
+            void Clump(Vector3 p, Vector3 along)
+            {
+                if (bushMaterial && rng.NextDouble() < 0.6)
+                    bushes.AddSphere(p + Vector3.up * 0.18f, Rf(0.28f, 0.42f), 8, 5);
+                var fb = flowers[rng.Next(flowers.Length)];
+                int count = rng.Next(4, 9);
+                for (int k = 0; k < count; k++)
+                {
+                    Vector3 q = p + along * Rf(-0.7f, 0.7f) + Vector3.Cross(Vector3.up, along) * Rf(-0.15f, 0.15f);
+                    fb.AddSphere(q + Vector3.up * Rf(0.28f, 0.5f), Rf(0.08f, 0.14f), 6, 4);
+                }
+            }
+
+            for (int r = 1; r <= rings; r++)
+            {
+                int n = counts[r];
+                float step = Mathf.PI * 2f / n;
+                float r0 = RadiusAt(r - 1), r1 = RadiusAt(r);
+                for (int i = 0; i < n; i++)
+                {
+                    float a0 = i * step, a1 = (i + 1) * step, am = (a0 + a1) * 0.5f;
+                    Vector3 dm = new Vector3(Mathf.Cos(am), 0, Mathf.Sin(am));
+                    Vector3 tg = new Vector3(-Mathf.Sin(am), 0, Mathf.Cos(am));
+
+                    // flowers at the inner hedge and at the clockwise hedge of this room
+                    if (!openIn[r][i] && rng.NextDouble() < 0.4)
+                    {
+                        float a = Rf(a0 + 0.15f * step, a1 - 0.15f * step);
+                        Vector3 d = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
+                        Clump(d * (r0 + half + 0.35f), new Vector3(-d.z, 0, d.x));
+                    }
+                    if (!openCW[r][i] && rng.NextDouble() < 0.3)
+                    {
+                        Vector3 d1 = new Vector3(Mathf.Cos(a1), 0, Mathf.Sin(a1));
+                        Vector3 t1 = new Vector3(-d1.z, 0, d1.x);
+                        Clump(d1 * Rf(r0 + 1f, r1 - 1f) - t1 * (half + 0.35f), d1);
+                    }
+
+                    // fallen petals on the path
+                    if (nf > 0)
+                    {
+                        int pc = rng.Next(1, 5);
+                        for (int k = 0; k < pc; k++)
+                        {
+                            float a = Rf(a0, a1), rr = Rf(r0 + half + 0.3f, r1 - half - 0.3f);
+                            petals.AddDisc(new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * rr + Vector3.up * 0.03f, Rf(0.06f, 0.11f), 5);
+                        }
+                    }
+
+                    // a little stone lantern glowing in some dead ends
+                    nb.Clear();
+                    Neighbors(new Vector2Int(r, i), nb);
+                    if (r >= 2 && nb.Count == 1 && lanternStoneMaterial && rng.NextDouble() < 0.45)
+                    {
+                        Vector3 c = CellCenter(new Vector2Int(r, i));
+                        Vector3 toOpen = (CellCenter(nb[0]) - c); toOpen.y = 0; toOpen.Normalize();
+                        Vector3 p = c - toOpen * 0.9f; p.y = 0;
+                        float rot = Rf(0f, Mathf.PI);
+                        lStone.AddPrism(p, 0.34f, 0f, 0.16f, 4, rot);
+                        lStone.AddPrism(p, 0.12f, 0.16f, 0.72f, 6, rot);
+                        lStone.AddPrism(p, 0.3f, 0.72f, 0.8f, 4, rot);
+                        lLight.AddPrism(p, 0.19f, 0.8f, 1.08f, 4, rot);
+                        lStone.AddCone(p + Vector3.up * 1.08f, 4, 0.4f, 0.04f, 0.32f, true, true);
+                        var col = new GameObject("Lantern Collider").AddComponent<BoxCollider>();
+                        col.transform.SetParent(root, false);
+                        col.transform.position = transform.TransformPoint(p + Vector3.up * 0.55f);
+                        col.size = new Vector3(0.6f, 1.1f, 0.6f);
+                    }
+                }
+            }
+
+            for (int k = 0; k < nf; k++)
+                if (flowers[k].VertexCount > 0) MakePart(root, "Hedge Flowers " + k, flowers[k].ToMesh("MazeFlowers" + k), flowerMaterials[k], false, false);
+            if (bushes.VertexCount > 0) MakePart(root, "Hedge Bushes", bushes.ToMesh("MazeBushes"), bushMaterial, false, false);
+            if (petals.VertexCount > 0) MakePart(root, "Fallen Petals", petals.ToMesh("MazePetals"), flowerMaterials[0], false, false);
+            if (lStone.VertexCount > 0) MakePart(root, "Dead-end Lanterns", lStone.ToMesh("MazeLanterns"), lanternStoneMaterial, false, true);
+            if (lLight.VertexCount > 0) MakePart(root, "Dead-end Lantern Lights", lLight.ToMesh("MazeLanternLights"), lanternLightMaterial ? lanternLightMaterial : orbMaterial, false, false);
+
+            if (sparkleMaterial && Application.isPlaying) BuildFireflies(root);
+        }
+
+        void BuildFireflies(Transform root)
+        {
+            var go = new GameObject("Fireflies");
+            go.transform.SetParent(root, false);
+            go.transform.localPosition = Vector3.up * 1.6f;
+            var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = ps.main;
+            main.loop = true;
+            main.duration = 5f;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(4f, 8f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.05f, 0.3f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.12f, 0.24f);
+            main.startColor = new ParticleSystem.MinMaxGradient(new Color(1f, 0.95f, 0.55f), new Color(1f, 0.65f, 0.85f));
+            main.maxParticles = 260;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.prewarm = true;
+            var em = ps.emission; em.rateOverTime = 45f;
+            var shape = ps.shape;
+            shape.shapeType = ParticleSystemShapeType.Box;
+            shape.scale = new Vector3(OuterRadius * 1.9f, 1.8f, OuterRadius * 1.9f);
+            var noise = ps.noise; noise.enabled = true; noise.strength = 0.45f; noise.frequency = 0.35f;
+            var col = ps.colorOverLifetime; col.enabled = true;
+            var g = new Gradient();
+            g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                      new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.25f), new GradientAlphaKey(1f, 0.7f), new GradientAlphaKey(0f, 1f) });
+            col.color = g;
+            var pr = go.GetComponent<ParticleSystemRenderer>();
+            pr.sharedMaterial = sparkleMaterial;
+            pr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            ps.Play();
         }
 
         static void MakePart(Transform parent, string name, Mesh mesh, Material mat, bool collider, bool castShadows)

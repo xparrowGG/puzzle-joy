@@ -63,6 +63,7 @@ namespace AnimeMaze
             if (player) player.canMove = false;
             if (Camera.main) cam = Camera.main.GetComponent<OrbitCamera>();
 
+            GameAudio.Ensure();
             if (maze && !maze.HasLayout) maze.GenerateLayout();
             if (maze && player)
             {
@@ -85,8 +86,9 @@ namespace AnimeMaze
             player.canMove = false;
             if (cam) { cam.menuOrbit = false; cam.SnapBehindTarget(); cam.mapView = true; }
             mapTimeLeft = StartMapTime;
+            GameAudio.MapOpen();
             startOverview = true;
-            Toast("Memorize the maze! The Heart is in the center - you only see this map for 10 seconds.", StartMapTime);
+            Toast("Memorize the path to the Heart - 10 seconds!", StartMapTime);
         }
 
         void EndMapView()
@@ -106,12 +108,13 @@ namespace AnimeMaze
         void UseMapPeek()
         {
             if (MapShowing) return;
-            if (mapCooldown > 0f) { Toast("Map peek ready in " + FormatTime(Mathf.Ceil(mapCooldown)), 2.5f); return; }
+            if (mapCooldown > 0f) { GameAudio.Blocked(); Toast("Map peek ready in " + FormatTime(Mathf.Ceil(mapCooldown)), 2.5f); return; }
             peeksUsed++;
             mapTimeLeft = PeekTime;
             player.canMove = false;
             if (cam) cam.mapView = true;
             Toast("Map peek: 5 seconds!", PeekTime);
+            GameAudio.MapOpen();
         }
 
         void SetPaused(bool p)
@@ -204,7 +207,7 @@ namespace AnimeMaze
                 else
                 {
                     mapCooldown -= dt;
-                    if (mapCooldown <= 0f && !peekReadyAnnounced) { peekReadyAnnounced = true; Toast("Map peek ready!  Press M" + (TouchControls.Active ? " / MAP" : "") + " to see the maze for 5 seconds.", 3.5f); }
+                    if (mapCooldown <= 0f && !peekReadyAnnounced) { peekReadyAnnounced = true; GameAudio.MapReady(); Toast("Map peek ready!  Press M" + (TouchControls.Active ? " / MAP" : "") + " to see the maze for 5 seconds.", 3.5f); }
                     if (GameInput.MapToggle()) UseMapPeek();
                 }
             }
@@ -241,6 +244,7 @@ namespace AnimeMaze
             if (entrySealed || PlayerFlat.magnitude > maze.OuterRadius - 1.2f) return;
             entrySealed = true;
             if (entryBarrier) entryBarrier.SetActive(true);
+            GameAudio.Seal();
             Toast("The Entry gate sealed behind you! The only way out is the EXIT gate.");
         }
 
@@ -252,6 +256,7 @@ namespace AnimeMaze
             CurrentState = State.HasHeart;
             if (heartFloaty) heartFloaty.enabled = false;
             if (exitBarrier) exitBarrier.SetActive(false);
+            GameAudio.Heart();
             Toast("You claimed the Heart! The EXIT seal is broken - now escape the maze!", 5f);
         }
 
@@ -260,6 +265,7 @@ namespace AnimeMaze
             if (!exitBarrier || sealedCooldown > 0f) return;
             if (Vector3.Distance(player.transform.position, exitBarrier.transform.position) > 3.5f) return;
             sealedCooldown = 5f;
+            GameAudio.Blocked();
             Toast("A magic seal blocks the EXIT... bring the Heart from the center!");
         }
 
@@ -275,6 +281,7 @@ namespace AnimeMaze
             CurrentState = State.Won;
             player.canMove = false;
             if (winBurst) winBurst.Play();
+            GameAudio.Win();
             var chibi = player.GetComponent<ChibiCharacter>();
             if (chibi) chibi.Celebrate();
             toastTime = 0f;
@@ -383,6 +390,7 @@ namespace AnimeMaze
             bool clicked = GUI.Button(r, text, style);
             // phones: react to a finger tap even if the browser doesn't emulate a mouse click
             if (!clicked && Event.current.type == EventType.Repaint && TouchControls.TapBegan(r)) clicked = true;
+            if (clicked) GameAudio.Click();
             return clicked;
         }
 
@@ -498,7 +506,7 @@ namespace AnimeMaze
                 }
             }
 
-            if (!TouchControls.Active && !Paused && CurrentState != State.Won && !MouseCaptured)
+            if (!TouchControls.Active && !Paused && CurrentState != State.Won && !MouseCaptured && !MapShowing)
             {
                 Rect hr = new Rect(W * 0.5f - 330 * s, H - 128 * s, 660 * s, 50 * s);
                 Panel(hr, new Color(0.16f, 0.1f, 0.28f, 0.7f));
@@ -535,7 +543,7 @@ namespace AnimeMaze
         {
             float W = Screen.width;
             float a = Mathf.Clamp01(toastTime);
-            Rect tr = new Rect(W * 0.5f - 520 * s, 120 * s, 1040 * s, 74 * s);
+            Rect tr = new Rect(W * 0.5f - 380 * s, 112 * s, 760 * s, 84 * s);
             Panel(tr, new Color(1f, 0.55f, 0.75f, 0.85f * a));
             Label(tr, toast, textStyle, new Color(1, 1, 1, a), 2 * s);
         }
@@ -576,8 +584,8 @@ namespace AnimeMaze
             if (!c) return;
             // harder: the Heart / EXIT markers only show on the map, not through the hedges
             if (!MapShowing) return;
-            Marker(c, player.transform.position + Vector3.up * 2.5f, "YOU", Color.white, s);
-            if (CurrentState == State.Playing && heart) Marker(c, heart.position + Vector3.up * 1.3f, "♥", Pink, s);
+            Marker(c, player.transform.position + Vector3.up * 2.5f, "YOU", Gold, s);
+            if (CurrentState == State.Playing && heart) Marker(c, heart.position + Vector3.up * 1.3f, "♥ HEART", Color.white, s);
             if (CurrentState == State.HasHeart)
                 Marker(c, ThetaMaze.Dir(maze.ExitGateAngle) * (maze.OuterRadius + 2f) + Vector3.up * 6.2f, "EXIT", new Color(1f, 0.94f, 0.6f), s);
         }
@@ -587,7 +595,7 @@ namespace AnimeMaze
             Vector3 sp = c.WorldToScreenPoint(world);
             if (sp.z <= 0f) return;
             float bob = Mathf.Sin(Time.unscaledTime * 3f) * 6f * s;
-            Rect r = new Rect(sp.x - 80 * s, Screen.height - sp.y - 30 * s + bob, 160 * s, 60 * s);
+            Rect r = new Rect(sp.x - 150 * s, Screen.height - sp.y - 30 * s + bob, 300 * s, 60 * s);
             Label(r, text, markerStyle, col, 3 * s);
         }
     }

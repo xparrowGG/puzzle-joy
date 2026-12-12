@@ -18,7 +18,7 @@ namespace AnimeMaze
         CharacterController cc;
         ChibiCharacter chibi;
         Vector3 planarVel;
-        float vy;
+        float vy, stepTimer;
         Vector3 spawnPos;
         Quaternion spawnRot;
 
@@ -54,10 +54,19 @@ namespace AnimeMaze
 
             bool grounded = cc.isGrounded;
             if (grounded && vy < 0f) vy = -2f;
-            if (grounded && canMove && GameInput.Jump()) vy = Mathf.Sqrt(2f * jumpHeight * -gravity);
+            if (grounded && canMove && GameInput.Jump()) { vy = Mathf.Sqrt(2f * jumpHeight * -gravity); GameAudio.Jump(); }
             vy += gravity * dt;
 
             cc.Move((planarVel + Vector3.up * vy) * dt);
+
+            // footsteps: faster when running
+            float spd = planarVel.magnitude;
+            if (grounded && spd > 0.8f)
+            {
+                stepTimer -= dt * spd;
+                if (stepTimer <= 0f) { stepTimer = 2.3f; GameAudio.Step(); }
+            }
+            else stepTimer = 0.4f;
 
             Vector3 p = transform.position;
             Vector3 flat = new Vector3(p.x, 0, p.z);
