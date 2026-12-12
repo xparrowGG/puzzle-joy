@@ -154,7 +154,8 @@ namespace AnimeMaze
             label.fontSize = Mathf.RoundToInt(24 * s);
             Circle(MapCenter, MapRadius, new Color(0.4f, 0.3f, 0.65f, mapFlash > 0 ? 1f : 0.75f), circleTex);
             Circle(MapCenter, MapRadius, new Color(0.85f, 0.8f, 1f, 0.9f), ringTex);
-            GUI.Label(new Rect(MapCenter.x - MapRadius, Screen.height - MapCenter.y - MapRadius, MapRadius * 2, MapRadius * 2), "MAP", label);
+            string mapText = gm.MapShowing || gm.MapCooldownLeft <= 0f ? "MAP" : Mathf.CeilToInt(gm.MapCooldownLeft) + "s";
+            GUI.Label(new Rect(MapCenter.x - MapRadius, Screen.height - MapCenter.y - MapRadius, MapRadius * 2, MapRadius * 2), mapText, label);
         }
     }
 }

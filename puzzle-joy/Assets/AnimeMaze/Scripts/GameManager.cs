@@ -29,16 +29,15 @@ namespace AnimeMaze
         /// <summary>Set before reloading the scene to skip the main menu (Restart / Play Again).</summary>
         static bool startImmediately;
 
-        // TIP: reveals the next part of the route. 30 s cooldown, 60 s once the run passes 10 minutes.
-        public const float TipCooldownShort = 30f, TipCooldownLong = 60f, TipSlowdownAfter = 600f;
-        public const int TipPartCells = 10;
-        /// <summary>Average clear time without tips, from 2000 simulated random mazes (blind explorer at ~6 m/s).</summary>
+        // MAP: the whole maze from above for 10 s at the start, then a 5 s peek (M / MAP button) every 2 minutes.
+        public const float StartMapTime = 10f, PeekTime = 5f, PeekCooldown = 120f;
+        /// <summary>Average clear time, from 2000 simulated random mazes (blind explorer at ~6 m/s).</summary>
         public const float AverageClearTime = 343f;
-        float tipCooldown, perfectTime;
-        int tipsUsed;
-        TipTrail tipTrail;
-        public float TipCooldownLength => timer >= TipSlowdownAfter ? TipCooldownLong : TipCooldownShort;
-        public float TipCooldownLeft => Mathf.Max(0f, tipCooldown);
+        float perfectTime, mapTimeLeft, mapCooldown;
+        bool startOverview, peekReadyAnnounced = true;
+        int peeksUsed;
+        public bool MapShowing => mapTimeLeft > 0f;
+        public float MapCooldownLeft => Mathf.Max(0f, mapCooldown);
 
         float timer, toastTime, sealedCooldown;
         string toast = "";
@@ -65,8 +64,6 @@ namespace AnimeMaze
             if (Camera.main) cam = Camera.main.GetComponent<OrbitCamera>();
 
             if (maze && !maze.HasLayout) maze.GenerateLayout();
-            tipTrail = new GameObject("Tip Trail").AddComponent<TipTrail>();
-            if (maze) tipTrail.orbMaterial = maze.orbMaterial;
             if (maze && player)
             {
                 var route = maze.FindPath(maze.EntryCell, maze.HubCell);
@@ -84,9 +81,37 @@ namespace AnimeMaze
         {
             CurrentState = State.Playing;
             showHowTo = false;
+            // start with the whole maze from above: memorize it!
+            player.canMove = false;
+            if (cam) { cam.menuOrbit = false; cam.SnapBehindTarget(); cam.mapView = true; }
+            mapTimeLeft = StartMapTime;
+            startOverview = true;
+            Toast("Memorize the maze! The Heart is in the center - you only see this map for 10 seconds.", StartMapTime);
+        }
+
+        void EndMapView()
+        {
+            mapTimeLeft = 0f;
+            if (cam) cam.mapView = false;
             player.canMove = true;
-            if (cam) { cam.menuOrbit = false; cam.SnapBehindTarget(); }
-            Toast("Step through the Torii gate and find the glowing Heart at the center!");
+            mapCooldown = PeekCooldown;
+            peekReadyAnnounced = false;
+            if (startOverview)
+            {
+                startOverview = false;
+                Toast("Go! Step through the Torii gate. Next map peek in 2:00.");
+            }
+        }
+
+        void UseMapPeek()
+        {
+            if (MapShowing) return;
+            if (mapCooldown > 0f) { Toast("Map peek ready in " + FormatTime(Mathf.Ceil(mapCooldown)), 2.5f); return; }
+            peeksUsed++;
+            mapTimeLeft = PeekTime;
+            player.canMove = false;
+            if (cam) cam.mapView = true;
+            Toast("Map peek: 5 seconds!", PeekTime);
         }
 
         void SetPaused(bool p)
@@ -170,8 +195,18 @@ namespace AnimeMaze
 
             if (CurrentState == State.Playing || CurrentState == State.HasHeart)
             {
-                tipCooldown -= dt;
-                if (GameInput.Tip()) UseTip();
+                if (MapShowing)
+                {
+                    mapTimeLeft -= dt;
+                    if (mapTimeLeft <= 0f) EndMapView();
+                    if (startOverview) return; // the clock starts once the overview ends
+                }
+                else
+                {
+                    mapCooldown -= dt;
+                    if (mapCooldown <= 0f && !peekReadyAnnounced) { peekReadyAnnounced = true; Toast("Map peek ready!  Press M" + (TouchControls.Active ? " / MAP" : "") + " to see the maze for 5 seconds.", 3.5f); }
+                    if (GameInput.MapToggle()) UseMapPeek();
+                }
             }
 
             switch (CurrentState)
@@ -217,7 +252,6 @@ namespace AnimeMaze
             CurrentState = State.HasHeart;
             if (heartFloaty) heartFloaty.enabled = false;
             if (exitBarrier) exitBarrier.SetActive(false);
-            if (tipTrail) tipTrail.Hide();
             Toast("You claimed the Heart! The EXIT seal is broken - now escape the maze!", 5f);
         }
 
@@ -234,43 +268,6 @@ namespace AnimeMaze
             Vector3 f = PlayerFlat;
             float ang = Mathf.Atan2(f.z, f.x) * Mathf.Rad2Deg;
             if (f.magnitude > maze.OuterRadius + 1.2f && Mathf.Abs(Mathf.DeltaAngle(ang, maze.ExitGateAngle)) < 20f) Win();
-        }
-
-        void UseTip()
-        {
-            if (!maze || !maze.HasLayout || !tipTrail) return;            if (tipCooldown > 0f)
-            {
-                Toast("Next tip in " + Mathf.CeilToInt(tipCooldown) + "s" + (timer >= TipSlowdownAfter ? "  (tips slow down after 10 minutes)" : ""), 2.5f);
-                return;
-            }
-
-            bool toExit = CurrentState == State.HasHeart;
-            Vector3 pos = player.transform.position;
-            Vector3 flat = PlayerFlat - new Vector3(maze.transform.position.x, 0, maze.transform.position.z);
-            bool outside = flat.magnitude > maze.OuterRadius - 0.3f;
-
-            Vector2Int start = outside ? (toExit ? maze.ExitCell : maze.EntryCell) : maze.CellOf(pos);
-            Vector2Int goal = toExit ? maze.ExitCell : maze.HubCell;
-            var cells = maze.FindPath(start, goal);
-            if (cells == null) return;
-
-            int total = cells.Count - 1;
-            if (cells.Count > TipPartCells + 1) cells.RemoveRange(TipPartCells + 1, cells.Count - TipPartCells - 1);
-            var line = maze.PathPoints(cells);
-            bool reachesGoal = cells[cells.Count - 1] == goal;
-            if (toExit && reachesGoal)
-                line.Add(maze.transform.position + ThetaMaze.Dir(maze.ExitGateAngle) * (maze.OuterRadius + 3f));
-            if (outside && !toExit)
-                line.Insert(0, maze.transform.position + ThetaMaze.Dir(maze.EntryGateAngle) * (maze.OuterRadius + 1.5f));
-            line.Insert(0, new Vector3(pos.x, maze.transform.position.y, pos.z));
-            tipTrail.Show(line);
-
-            tipsUsed++;
-            tipCooldown = TipCooldownLength;
-            string what = toExit ? "EXIT gate" : "Heart";
-            Toast(reachesGoal
-                ? "TIP: follow the glowing orbs - the " + what + " is right ahead!"
-                : "TIP: follow the glowing orbs (part of the way).  About " + total + " rooms to the " + what + ".", 5f);
         }
 
         void Win()
@@ -450,9 +447,9 @@ namespace AnimeMaze
                 "3.  Escape through the white <color=#fff1a8>EXIT</color> gate to win.", textStyle, Color.white, 2 * s);
             Label(new Rect(p.x + 40 * s, p.y + 290 * s, p.width - 80 * s, 240 * s),
                 "<b>WASD / Arrows</b> move    <b>Shift</b> run    <b>Space</b> jump\n" +
-                "<b>Mouse</b> look around (no clicking needed)    <b>Q / E</b> rotate    <b>Scroll</b> zoom\n" +
-                "<b>M</b> map view    <b>Esc</b> pause    <b>R</b> restart with a new maze\n" +
-                "<b>H</b> or <b>TIP</b> button: glowing orbs show the next part of the path (every 30 s, every 60 s after 10 min)\n" +
+                "<b>Mouse</b> look around (click the game once)    <b>Q / E</b> turn    <b>Esc</b> pause    <b>R</b> new maze\n" +
+                "<color=#fff1a8>MAP:</color> you see the whole maze for <b>10 s</b> at the start - memorize it!\n" +
+                "After that, <b>M</b> or <b>MAP</b> peeks for <b>5 s</b>, once every <b>2 minutes</b>.\n" +
                 "<b>Phone:</b> left joystick moves (push far to run), drag right side to look, JUMP / MAP buttons",
                 textStyle, new Color(0.85f, 0.9f, 1f), 0);
             float bw = 360 * s;
@@ -477,12 +474,20 @@ namespace AnimeMaze
                 if (Button(new Rect(W - 300 * s, 108 * s, 130 * s, 54 * s), "PAUSE", smallButtonStyle)) SetPaused(true);
                 if (Button(new Rect(W - 160 * s, 108 * s, 136 * s, 54 * s), "RESTART", smallButtonStyle)) Restart();
 
-                bool ready = tipCooldown <= 0f;
-                string tipLabel = ready ? "TIP  - show path" : "TIP  " + FormatTime(Mathf.Ceil(tipCooldown));
+                bool ready = mapCooldown <= 0f && !MapShowing;
+                string mapLabel = MapShowing ? "MAP  showing..." : ready ? "MAP  - peek 5s" : "MAP  " + FormatTime(Mathf.Ceil(mapCooldown));
                 Color oldCol = GUI.color;
                 if (!ready) GUI.color = new Color(1f, 1f, 1f, 0.55f);
-                if (Button(new Rect(W - 300 * s, 172 * s, 276 * s, 54 * s), tipLabel, smallButtonStyle)) UseTip();
+                if (Button(new Rect(W - 300 * s, 172 * s, 276 * s, 54 * s), mapLabel, smallButtonStyle)) UseMapPeek();
                 GUI.color = oldCol;
+                if (MapShowing)
+                {
+                    // big countdown while the map is up
+                    Rect cr = new Rect(W * 0.5f - 200 * s, 210 * s, 400 * s, 110 * s);
+                    Panel(cr, new Color(0.16f, 0.1f, 0.28f, 0.8f));
+                    Label(new Rect(cr.x, cr.y + 8 * s, cr.width, 40 * s), startOverview ? "MEMORIZE THE MAZE" : "MAP PEEK", smallStyleCentered(), Gold, 2 * s);
+                    Label(new Rect(cr.x, cr.y + 44 * s, cr.width, 60 * s), Mathf.CeilToInt(mapTimeLeft).ToString(), brandStyle, Color.white, 3 * s);
+                }
                 if (ready)
                 {
                     float glow = 0.35f + 0.35f * Mathf.Sin(Time.unscaledTime * 4f);
@@ -499,9 +504,31 @@ namespace AnimeMaze
                 Panel(hr, new Color(0.16f, 0.1f, 0.28f, 0.7f));
                 Label(hr, "Click the game to look around with the mouse", smallStyleCentered(), new Color(1f, 0.92f, 0.6f, 0.8f + 0.2f * Mathf.Sin(Time.unscaledTime * 4f)), 2 * s);
             }
-            if (!TouchControls.Active)
-                Label(new Rect(28 * s, H - 54 * s, 1100 * s, 40 * s), "WASD  move     Mouse  look     M  map     H  tip     Esc  pause / free mouse     R  restart", smallStyle, new Color(1, 1, 1, 0.8f), 2 * s);
+            if (!TouchControls.Active && CurrentState != State.Won && !Paused) DrawShortcuts(s, W);
             Label(new Rect(W - 330 * s, H - 54 * s, 300 * s, 40 * s), "XPARROW", new GUIStyle(smallStyle) { alignment = TextAnchor.MiddleRight, fontStyle = FontStyle.Bold }, new Color(Gold.r, Gold.g, Gold.b, 0.85f), 2 * s);
+        }
+
+        static readonly string[,] Shortcuts =
+        {
+            { "W A S D", "move" }, { "Shift", "run" }, { "Space", "jump" }, { "Mouse", "look" },
+            { "Q / E", "turn" }, { "M", "map peek" }, { "Esc", "pause" }, { "R", "new maze" },
+        };
+
+        /// <summary>Keyboard shortcuts panel in the top-right corner, under the MAP button.</summary>
+        void DrawShortcuts(float s, float W)
+        {
+            int n = Shortcuts.GetLength(0);
+            float rowH = 30 * s;
+            Rect p = new Rect(W - 300 * s, 240 * s, 276 * s, 20 * s + n * rowH);
+            Panel(p, new Color(0.16f, 0.1f, 0.28f, 0.62f));
+            var key = new GUIStyle(smallStyle) { alignment = TextAnchor.MiddleRight, fontStyle = FontStyle.Bold, fontSize = Mathf.RoundToInt(19 * s) };
+            var what = new GUIStyle(smallStyle) { fontSize = Mathf.RoundToInt(19 * s) };
+            for (int i = 0; i < n; i++)
+            {
+                float y = p.y + 10 * s + i * rowH;
+                Label(new Rect(p.x + 8 * s, y, 104 * s, rowH), Shortcuts[i, 0], key, Gold, 1.5f * s);
+                Label(new Rect(p.x + 126 * s, y, 145 * s, rowH), Shortcuts[i, 1], what, Color.white, 1.5f * s);
+            }
         }
 
         void DrawToast(float s)
@@ -533,7 +560,7 @@ namespace AnimeMaze
             Panel(p, new Color(0.16f, 0.1f, 0.28f, 0.85f));
             Label(new Rect(p.x, p.y + 30 * s, p.width, 110 * s), "MAZE CLEARED!", titleStyle, Pink, 4 * s);
             Label(new Rect(p.x, p.y + 150 * s, p.width, 50 * s), "You found Senpai's Heart!  <color=#ff8fc0>♥</color>", textStyle, Color.white, 2 * s);
-            Label(new Rect(p.x, p.y + 200 * s, p.width, 50 * s), "Your time:  <b>" + FormatTime(timer) + "</b>     Tips used:  <b>" + tipsUsed + "</b>", textStyle, new Color(1f, 0.9f, 0.6f), 2 * s);
+            Label(new Rect(p.x, p.y + 200 * s, p.width, 50 * s), "Your time:  <b>" + FormatTime(timer) + "</b>     Map peeks:  <b>" + peeksUsed + "</b>", textStyle, new Color(1f, 0.9f, 0.6f), 2 * s);
             Label(new Rect(p.x, p.y + 250 * s, p.width, 44 * s),
                 "Perfect route: " + FormatTime(perfectTime) + "     Average player: ~" + FormatTime(AverageClearTime) +
                 (timer <= AverageClearTime ? "     <color=#ff8fc0>Faster than average!</color>" : ""),
@@ -547,6 +574,9 @@ namespace AnimeMaze
         {
             var c = Camera.main;
             if (!c) return;
+            // harder: the Heart / EXIT markers only show on the map, not through the hedges
+            if (!MapShowing) return;
+            Marker(c, player.transform.position + Vector3.up * 2.5f, "YOU", Color.white, s);
             if (CurrentState == State.Playing && heart) Marker(c, heart.position + Vector3.up * 1.3f, "♥", Pink, s);
             if (CurrentState == State.HasHeart)
                 Marker(c, ThetaMaze.Dir(maze.ExitGateAngle) * (maze.OuterRadius + 2f) + Vector3.up * 6.2f, "EXIT", new Color(1f, 0.94f, 0.6f), s);
